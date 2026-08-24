@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/GiTaDi-CrEaTe/aero-kv/core"
+	"github.com/GiTaDi-CrEaTe/aero-kv/telemetry"
 	"github.com/GiTaDi-CrEaTe/aero-kv/wal"
 )
 
@@ -42,6 +43,7 @@ type Server struct {
 	cfg           Config
 	store         *core.Store
 	wal           *wal.WAL
+	metrics       *telemetry.Metrics
 	listener      net.Listener
 	startTime     time.Time
 	activeConns   sync.Map
@@ -61,10 +63,16 @@ func NewServer(cfg Config, store *core.Store, walLogger *wal.WAL) *Server {
 		cfg:       cfg,
 		store:     store,
 		wal:       walLogger,
+		metrics:   telemetry.NewMetrics(),
 		startTime: time.Now(),
 		ctx:       ctx,
 		cancel:    cancel,
 	}
+}
+
+// Metrics returns the telemetry metrics registry.
+func (s *Server) Metrics() *telemetry.Metrics {
+	return s.metrics
 }
 
 // Start boots up the TCP server (Backwards-compatible API for legacy callers).
@@ -117,10 +125,12 @@ func (s *Server) ListenAndServe() error {
 }
 
 func (s *Server) handleConnection(conn net.Conn) {
+	s.metrics.IncActiveConnections()
 	defer func() {
 		_ = conn.Close()
 		s.activeConns.Delete(conn)
 		s.connCount.Add(-1)
+		s.metrics.DecActiveConnections()
 		s.wg.Done()
 	}()
 
@@ -158,7 +168,10 @@ func (s *Server) handleConnection(conn net.Conn) {
 			_ = conn.SetWriteDeadline(time.Now().Add(s.cfg.WriteTimeout))
 		}
 
+		start := time.Now()
 		shouldClose := s.dispatchCommand(cmd, writer)
+		s.metrics.RecordCommand(cmd.Name(), time.Since(start))
+
 		if err := writer.Flush(); err != nil {
 			return
 		}
@@ -550,7 +563,7 @@ func (s *Server) dispatchCommand(cmd *Command, w *bufio.Writer) (shouldClose boo
 	case "INFO", "STATS":
 		st := s.store.Stats()
 		uptime := int64(time.Since(s.startTime).Seconds())
-		info := fmt.Sprintf("# Server\r\nversion:2.0.0\r\nuptime_in_seconds:%d\r\nconnected_clients:%d\r\ntotal_commands_processed:%d\r\n\r\n# Keyspace\r\ndb0:keys=%d,bytes=%d,hits=%d,misses=%d,writes=%d,deletes=%d,evictions=%d,expired_cleaned=%d\r\n",
+		info := fmt.Sprintf("# Server\r\nversion:1.0.2\r\nuptime_in_seconds:%d\r\nconnected_clients:%d\r\ntotal_commands_processed:%d\r\n\r\n# Keyspace\r\ndb0:keys=%d,bytes=%d,hits=%d,misses=%d,writes=%d,deletes=%d,evictions=%d,expired_cleaned=%d\r\n",
 			uptime,
 			s.connCount.Load(),
 			s.totalCommands.Load(),

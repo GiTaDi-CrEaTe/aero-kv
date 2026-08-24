@@ -116,12 +116,25 @@ go build -o aero-server ./cmd/server
 | Flag | Default | Description |
 | :--- | :--- | :--- |
 | `-port` | `9000` | TCP server listening port |
+| `-http-port` | `9100` | HTTP telemetry & Prometheus metrics port (`0` to disable) |
 | `-capacity` | `100000` | Maximum cached keys (0 for unlimited) |
 | `-max-memory-mb` | `0` | Memory cap in Megabytes (0 for unlimited) |
 | `-shards` | `32` | Number of concurrent storage partitions |
 | `-wal` | `aero.wal` | Write-Ahead Log filepath (empty to disable) |
 | `-sync` | `periodic` | WAL sync mode (`always`, `periodic`, `none`) |
 | `-sweeper-ms` | `500` | TTL cleaner background interval in milliseconds |
+
+---
+
+## 📊 Cloud-Native Observability & Health Probes
+
+Aero-KV features a built-in HTTP telemetry server (default port `:9100`) designed for cloud-native orchestration (Kubernetes, AWS ECS, GCP GKE, Prometheus, Grafana):
+
+* **Prometheus Metrics (`GET /metrics`)**: Full Prometheus text format exporting active keys, memory usage, hit ratios, command counters, latency distribution histograms (`aerokv_command_duration_seconds_bucket`), and Go runtime stats.
+* **Kubernetes Health Probe (`GET /healthz`)**: Returns `200 OK` JSON with uptime, active keys, and memory health.
+* **Kubernetes Liveness Probe (`GET /livez`)**: Fast endpoint ensuring daemon loop is operational.
+* **Kubernetes Readiness Probe (`GET /readyz`)**: Verifies storage engine and WAL state are ready to serve queries.
+* **Diagnostic Stats (`GET /stats`)**: REST JSON diagnostics with detailed per-command breakdown.
 
 ---
 
@@ -143,7 +156,7 @@ OK
 (integer) 59
 127.0.0.1:9000> INFO
 # Server
-version:2.0.0
+version:1.0.2
 uptime_in_seconds:42
 connected_clients:1
 total_commands_processed:15
@@ -200,6 +213,10 @@ aero-kv/
 │   ├── store.go       ── Sharded storage engine with active TTL sweeper
 │   ├── lru_test.go    ── LRU unit tests
 │   └── store_test.go  ── Concurrency race tests & throughput benchmarks
+├── telemetry/
+│   ├── metrics.go     ── Lock-free Prometheus metrics & latency histogram collector
+│   ├── http.go        ── HTTP server hosting /metrics, /healthz, /livez, /readyz, /stats
+│   └── telemetry_test.go── Prometheus format validation & endpoint unit tests
 ├── wal/
 │   ├── format.go      ── Binary framed protocol with CRC32 IEEE checksums
 │   ├── log.go         ── WAL manager, sync policies, and snapshot compactor

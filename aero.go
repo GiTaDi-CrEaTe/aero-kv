@@ -3,11 +3,13 @@ package aerokv
 import (
 	"errors"
 	"fmt"
+	"io"
 	"strconv"
 	"sync/atomic"
 	"time"
 
 	"github.com/GiTaDi-CrEaTe/aero-kv/core"
+	"github.com/GiTaDi-CrEaTe/aero-kv/telemetry"
 	"github.com/GiTaDi-CrEaTe/aero-kv/wal"
 )
 
@@ -19,6 +21,7 @@ var (
 type DB struct {
 	store    *core.Store
 	wal      *wal.WAL
+	metrics  *telemetry.Metrics
 	opts     Options
 	isClosed atomic.Bool
 }
@@ -60,9 +63,10 @@ func OpenWithOptions(optFuncs ...Option) (*DB, error) {
 	}
 
 	return &DB{
-		store: store,
-		wal:   walLogger,
-		opts:  opts,
+		store:   store,
+		wal:     walLogger,
+		metrics: telemetry.NewMetrics(),
+		opts:    opts,
 	}, nil
 }
 
@@ -317,6 +321,19 @@ func (db *DB) Stats() core.StoreStats {
 		return core.StoreStats{}
 	}
 	return db.store.Stats()
+}
+
+// Metrics returns the lock-free telemetry metrics registry.
+func (db *DB) Metrics() *telemetry.Metrics {
+	return db.metrics
+}
+
+// Prometheus writes Prometheus-formatted metrics to the given writer.
+func (db *DB) Prometheus(w io.Writer) error {
+	if db.isClosed.Load() {
+		return ErrDatabaseClosed
+	}
+	return db.metrics.WritePrometheus(w, db.store)
 }
 
 // Close gracefully closes the WAL and shuts down background workers.

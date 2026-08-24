@@ -1,8 +1,10 @@
 package aerokv
 
 import (
+	"bytes"
 	"fmt"
 	"path/filepath"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -243,6 +245,29 @@ func TestDB_BatchOperations(t *testing.T) {
 	}
 	if !db.Exists("delta") || !db.Exists("epsilon") {
 		t.Fatalf("Expected delta and epsilon to exist")
+	}
+}
+
+func TestDB_TelemetryAndPrometheus(t *testing.T) {
+	db := Open(1000)
+	defer db.Close()
+
+	db.Set("tele_key", "tele_val")
+	db.Get("tele_key")
+
+	if db.Metrics() == nil {
+		t.Fatalf("Expected db.Metrics() to be non-nil")
+	}
+
+	var buf bytes.Buffer
+	err := db.Prometheus(&buf)
+	if err != nil {
+		t.Fatalf("db.Prometheus failed: %v", err)
+	}
+
+	out := buf.String()
+	if !strings.Contains(out, "aerokv_uptime_seconds") || !strings.Contains(out, "aerokv_keys_total 1") {
+		t.Fatalf("Prometheus output missing expected keys. Output:\n%s", out)
 	}
 }
 

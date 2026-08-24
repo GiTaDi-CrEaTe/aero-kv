@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"net"
+	"net/http"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -14,6 +15,7 @@ import (
 	"time"
 
 	"github.com/GiTaDi-CrEaTe/aero-kv/core"
+	"github.com/GiTaDi-CrEaTe/aero-kv/telemetry"
 	"github.com/GiTaDi-CrEaTe/aero-kv/wal"
 )
 
@@ -364,5 +366,60 @@ func TestServer_MultiKeyAndAtomicCommands(t *testing.T) {
 	resp, _ = reader.ReadString('\n')
 	if strings.TrimSpace(resp) != ":-1" {
 		t.Fatalf("Expected :-1 for persistent key PTTL, got %q", resp)
+	}
+}
+
+func TestServer_HTTPTelemetryAndHealth(t *testing.T) {
+	srv, addr, cleanup := setupTestServer(t)
+	defer cleanup()
+
+	// Spin up HTTP telemetry server alongside TCP server
+	httpSrv := telemetry.NewHTTPServer("127.0.0.1:0", srv.Metrics(), srv.store)
+	go func() {
+		_ = httpSrv.Start()
+	}()
+	defer func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+		defer cancel()
+		_ = httpSrv.Shutdown(ctx)
+	}()
+
+	time.Sleep(50 * time.Millisecond)
+	httpAddr := httpSrv.Addr()
+
+	// Perform TCP commands
+	conn, err := net.Dial("tcp", addr)
+	if err != nil {
+		t.Fatalf("Dial failed: %v", err)
+	}
+	defer conn.Close()
+
+	reader := bufio.NewReader(conn)
+	_, _ = conn.Write([]byte("SET foo bar\r\n"))
+	_, _ = reader.ReadString('\n')
+	_, _ = conn.Write([]byte("GET foo\r\n"))
+	_, _ = reader.ReadString('\n')
+	_, _ = reader.ReadString('\n')
+
+	// Query HTTP /metrics
+	resp, err := http.Get("http://" + httpAddr + "/metrics")
+	if err != nil {
+		t.Fatalf("HTTP GET /metrics failed: %v", err)
+	}
+	body, _ := io.ReadAll(resp.Body)
+	resp.Body.Close()
+
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("Expected 200 for /metrics, got %d", resp.StatusCode)
+	}
+	metricsOutput := string(body)
+	if !strings.Contains(metricsOutput, "aerokv_commands_total{cmd=\"SET\"} 1") {
+		t.Fatalf("/metrics output missing SET command counter. Output:\n%s", metricsOutput)
+	}
+	if !strings.Contains(metricsOutput, "aerokv_commands_total{cmd=\"GET\"} 1") {
+		t.Fatalf("/metrics output missing GET command counter. Output:\n%s", metricsOutput)
+	}
+	if !strings.Contains(metricsOutput, "aerokv_hits_total 1") {
+		t.Fatalf("/metrics output missing hits counter. Output:\n%s", metricsOutput)
 	}
 }
