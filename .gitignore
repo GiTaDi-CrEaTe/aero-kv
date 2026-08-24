@@ -1,1 +1,4 @@
-aero.wal
+*.wal
+*.tmp
+aero-server
+bin/
