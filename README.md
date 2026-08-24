@@ -1,7 +1,6 @@
-# ⚡ Aero-KV
+# Aero-KV
 
 [![Aero-KV Core Build](https://github.com/GiTaDi-CrEaTe/aero-kv/actions/workflows/go.yml/badge.svg)](https://github.com/GiTaDi-CrEaTe/aero-kv/actions/workflows/go.yml)
-[![Go Report Card](https://goreportcard.com/badge/github.com/GiTaDi-CrEaTe/aero-kv)](https://goreportcard.com/report/github.com/GiTaDi-CrEaTe/aero-kv)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
 
 **Aero-KV** is an enterprise-grade, high-concurrency, in-memory key-value database engine built from scratch in Go. It delivers sub-microsecond latency, binary-safe durability via Write-Ahead Logging (WAL), deterministic OOM protection through partitioned LRU eviction, and native compatibility with the **Redis Serialization Protocol (RESP2/RESP3)**.
@@ -10,17 +9,17 @@
 
 ## 🚀 Key Features
 
-* **⚡ Sub-Microsecond Performance:** Sharded memory engine with fine-grained locking eliminates global contention, achieving **1.1M+ reads/sec** and **750K+ writes/sec** on commodity hardware.
-* **🛡️ Deterministic OOM Protection:** O(1) Least Recently Used (LRU) eviction policy with configurable **key count limits** and **memory byte thresholds**.
-* **💾 Binary-Safe Write-Ahead Log (WAL):** Framed binary persistence format with **CRC32 IEEE checksums**, supporting arbitrary binary payloads, JSON, spaces, newlines, and unicode without corruption.
-* **📦 Point-in-Time Compaction:** Background snapshot compaction collapses historical mutation logs into compact recovery points in milliseconds.
-* **⏳ Active & Passive TTL Expiration:** Automatic expiration with zero-overhead passive checks on retrieval and a background active sweeper goroutine.
-* **🌐 Dual-Protocol Networking:** Full support for **Redis RESP2/RESP3** and raw inline text commands. Seamlessly connect with `redis-cli`, `redis-benchmark`, or official client SDKs (Python `redis-py`, Go `go-redis`, Node `ioredis`, Rust `redis-rs`).
-* **🧩 Dual-Mode Deployment:** Embed directly inside your Go binary (`aerokv.Open`) or run as a standalone TCP daemon.
+* ** Sub-Microsecond Performance:** Sharded memory engine with fine-grained locking eliminates global contention, achieving **1.1M+ reads/sec** and **750K+ writes/sec** on commodity hardware.
+* ** Deterministic OOM Protection:** O(1) Least Recently Used (LRU) eviction policy with configurable **key count limits** and **memory byte thresholds**.
+* ** Binary-Safe Write-Ahead Log (WAL):** Framed binary persistence format with **CRC32 IEEE checksums**, supporting arbitrary binary payloads, JSON, spaces, newlines, and unicode without corruption.
+* ** Point-in-Time Compaction:** Background snapshot compaction collapses historical mutation logs into compact recovery points in milliseconds.
+* ** Active & Passive TTL Expiration:** Automatic expiration with zero-overhead passive checks on retrieval and a background active sweeper goroutine.
+* ** Dual-Protocol Networking:** Full support for **Redis RESP2/RESP3** and raw inline text commands. Seamlessly connect with `redis-cli`, `redis-benchmark`, or official client SDKs (Python `redis-py`, Go `go-redis`, Node `ioredis`, Rust `redis-rs`).
+* ** Dual-Mode Deployment:** Embed directly inside your Go binary (`aerokv.Open`) or run as a standalone TCP daemon.
 
 ---
 
-## 📊 Benchmark Results
+## Benchmark Results
 
 Benchmarked on Linux (Intel Core i3-6100 @ 3.70GHz, 4 vCPUs):
 
@@ -31,7 +30,7 @@ Benchmarked on Linux (Intel Core i3-6100 @ 3.70GHz, 4 vCPUs):
 
 ---
 
-## ⚡ Quick Start: Embedded Mode
+## Quick Start: Embedded Mode
 
 Aero-KV can be embedded directly into Go applications for zero-dependency in-memory storage.
 
@@ -100,7 +99,7 @@ func main() {
 
 ---
 
-## 🖥️ Standalone Server Daemon
+## Standalone Server Daemon
 
 Run Aero-KV as a standalone network service:
 
@@ -126,7 +125,7 @@ go build -o aero-server ./cmd/server
 
 ---
 
-## 🔌 Redis Client Compatibility
+## Redis Client Compatibility
 
 Connect to Aero-KV using standard Redis tools and clients:
 
@@ -172,7 +171,7 @@ db0:keys=1,bytes=74,hits=1,misses=0,writes=1,deletes=0,evictions=0,expired_clean
 
 ---
 
-## 🏗️ Architecture
+## Architecture
 
 ```text
 aero-kv/
@@ -201,7 +200,7 @@ aero-kv/
 
 ---
 
-## 🧪 Testing & Verification
+## Testing & Verification
 
 Run the full test suite with Go's race detector and coverage analysis:
 
@@ -215,6 +214,6 @@ go test ./core -bench=. -benchmem
 
 ---
 
-## 📄 License
+## License
 
 Distributed under the MIT License. See `LICENSE` for details.
