@@ -1,7 +1,13 @@
 package core
 
 import (
+	"errors"
+	"strconv"
 	"time"
+)
+
+var (
+	ErrNotAnInteger = errors.New("value is not an integer or out of range")
 )
 
 // Node is an element in the doubly-linked LRU list.
@@ -163,6 +169,115 @@ func (c *LRUCache) CleanExpired(now time.Time) int {
 		}
 	}
 	return cleaned
+}
+
+// IncrBy increments the integer value of a key by delta.
+// If key does not exist or has expired, it is created with delta.
+func (c *LRUCache) IncrBy(key string, delta int64, now time.Time) (int64, error) {
+	node, exists := c.items[key]
+	if !exists || node.entry.IsExpired(now) {
+		if exists {
+			c.removeNode(node)
+			delete(c.items, key)
+			c.currentBytes -= node.entry.Size()
+		}
+		newValStr := strconv.FormatInt(delta, 10)
+		entry := &Entry{
+			Key:       key,
+			Value:     []byte(newValStr),
+			CreatedAt: now,
+			ExpiresAt: time.Time{},
+		}
+		c.Put(entry)
+		return delta, nil
+	}
+
+	val, err := strconv.ParseInt(string(node.entry.Value), 10, 64)
+	if err != nil {
+		return 0, ErrNotAnInteger
+	}
+
+	newVal := val + delta
+	newValStr := strconv.FormatInt(newVal, 10)
+	c.currentBytes -= int64(len(node.entry.Value))
+	node.entry.Value = []byte(newValStr)
+	c.currentBytes += int64(len(node.entry.Value))
+	c.moveToHead(node)
+	c.enforceCapacity()
+
+	return newVal, nil
+}
+
+// Append appends a binary value to an existing key's value.
+// If key does not exist or has expired, it creates the key with the given value.
+// Returns the new length of the value.
+func (c *LRUCache) Append(key string, val []byte, now time.Time) int {
+	node, exists := c.items[key]
+	if !exists || node.entry.IsExpired(now) {
+		if exists {
+			c.removeNode(node)
+			delete(c.items, key)
+			c.currentBytes -= node.entry.Size()
+		}
+		entry := &Entry{
+			Key:       key,
+			Value:     append([]byte(nil), val...),
+			CreatedAt: now,
+			ExpiresAt: time.Time{},
+		}
+		c.Put(entry)
+		return len(val)
+	}
+
+	c.currentBytes -= int64(len(node.entry.Value))
+	node.entry.Value = append(node.entry.Value, val...)
+	c.currentBytes += int64(len(node.entry.Value))
+	c.moveToHead(node)
+	c.enforceCapacity()
+	return len(node.entry.Value)
+}
+
+// GetSet atomically sets key to value and returns its previous value.
+func (c *LRUCache) GetSet(key string, val []byte, now time.Time) ([]byte, bool) {
+	node, exists := c.items[key]
+	if !exists || node.entry.IsExpired(now) {
+		if exists {
+			c.removeNode(node)
+			delete(c.items, key)
+			c.currentBytes -= node.entry.Size()
+		}
+		entry := &Entry{
+			Key:       key,
+			Value:     append([]byte(nil), val...),
+			CreatedAt: now,
+			ExpiresAt: time.Time{},
+		}
+		c.Put(entry)
+		return nil, false
+	}
+
+	oldVal := append([]byte(nil), node.entry.Value...)
+	c.currentBytes -= int64(len(node.entry.Value))
+	node.entry.Value = append([]byte(nil), val...)
+	c.currentBytes += int64(len(node.entry.Value))
+	node.entry.ExpiresAt = time.Time{} // Clear TTL on GetSet
+	c.moveToHead(node)
+	c.enforceCapacity()
+	return oldVal, true
+}
+
+// Persist removes the expiration from a key.
+// Returns true if expiration was removed, false if key didn't exist, was expired, or had no expiration.
+func (c *LRUCache) Persist(key string, now time.Time) bool {
+	node, exists := c.items[key]
+	if !exists || node.entry.IsExpired(now) {
+		return false
+	}
+	if node.entry.ExpiresAt.IsZero() {
+		return false
+	}
+	node.entry.ExpiresAt = time.Time{}
+	return true
 }
 
 func (c *LRUCache) insertAtHead(node *Node) {

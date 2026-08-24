@@ -287,6 +287,232 @@ func (s *Server) dispatchCommand(cmd *Command, w *bufio.Writer) (shouldClose boo
 			_ = WriteInteger(w, 0)
 		}
 
+	case "MGET":
+		if len(args) < 2 {
+			_ = WriteError(w, "wrong number of arguments for 'mget' command")
+			return false
+		}
+		keys := make([]string, len(args)-1)
+		for i := 1; i < len(args); i++ {
+			keys[i-1] = string(args[i])
+		}
+		vals := s.store.MGet(keys...)
+		_ = WriteArray(w, vals)
+
+	case "MSET":
+		if len(args) < 3 || (len(args)-1)%2 != 0 {
+			_ = WriteError(w, "wrong number of arguments for 'mset' command")
+			return false
+		}
+		pairs := make([]core.KVPair, 0, (len(args)-1)/2)
+		for i := 1; i < len(args); i += 2 {
+			k := string(args[i])
+			v := args[i+1]
+			pairs = append(pairs, core.KVPair{Key: k, Value: v})
+			if s.wal != nil {
+				_ = s.wal.AppendSet(k, v, 0)
+			}
+		}
+		s.store.MSet(pairs)
+		_ = WriteSimpleString(w, "OK")
+
+	case "MSETNX":
+		if len(args) < 3 || (len(args)-1)%2 != 0 {
+			_ = WriteError(w, "wrong number of arguments for 'msetnx' command")
+			return false
+		}
+		pairs := make([]core.KVPair, 0, (len(args)-1)/2)
+		for i := 1; i < len(args); i += 2 {
+			pairs = append(pairs, core.KVPair{Key: string(args[i]), Value: args[i+1]})
+		}
+		if s.store.MSetNX(pairs) {
+			if s.wal != nil {
+				for _, p := range pairs {
+					_ = s.wal.AppendSet(p.Key, p.Value, 0)
+				}
+			}
+			_ = WriteInteger(w, 1)
+		} else {
+			_ = WriteInteger(w, 0)
+		}
+
+	case "INCR":
+		if len(args) != 2 {
+			_ = WriteError(w, "wrong number of arguments for 'incr' command")
+			return false
+		}
+		key := string(args[1])
+		val, err := s.store.Incr(key)
+		if err != nil {
+			_ = WriteError(w, "value is not an integer or out of range")
+			return false
+		}
+		if s.wal != nil {
+			ttl, _ := s.store.TTL(key)
+			if ttl < 0 {
+				ttl = 0
+			}
+			_ = s.wal.AppendSet(key, []byte(strconv.FormatInt(val, 10)), ttl)
+		}
+		_ = WriteInteger(w, val)
+
+	case "DECR":
+		if len(args) != 2 {
+			_ = WriteError(w, "wrong number of arguments for 'decr' command")
+			return false
+		}
+		key := string(args[1])
+		val, err := s.store.Decr(key)
+		if err != nil {
+			_ = WriteError(w, "value is not an integer or out of range")
+			return false
+		}
+		if s.wal != nil {
+			ttl, _ := s.store.TTL(key)
+			if ttl < 0 {
+				ttl = 0
+			}
+			_ = s.wal.AppendSet(key, []byte(strconv.FormatInt(val, 10)), ttl)
+		}
+		_ = WriteInteger(w, val)
+
+	case "INCRBY":
+		if len(args) != 3 {
+			_ = WriteError(w, "wrong number of arguments for 'incrby' command")
+			return false
+		}
+		key := string(args[1])
+		delta, err := strconv.ParseInt(string(args[2]), 10, 64)
+		if err != nil {
+			_ = WriteError(w, "value is not an integer or out of range")
+			return false
+		}
+		val, err := s.store.IncrBy(key, delta)
+		if err != nil {
+			_ = WriteError(w, "value is not an integer or out of range")
+			return false
+		}
+		if s.wal != nil {
+			ttl, _ := s.store.TTL(key)
+			if ttl < 0 {
+				ttl = 0
+			}
+			_ = s.wal.AppendSet(key, []byte(strconv.FormatInt(val, 10)), ttl)
+		}
+		_ = WriteInteger(w, val)
+
+	case "DECRBY":
+		if len(args) != 3 {
+			_ = WriteError(w, "wrong number of arguments for 'decrby' command")
+			return false
+		}
+		key := string(args[1])
+		delta, err := strconv.ParseInt(string(args[2]), 10, 64)
+		if err != nil {
+			_ = WriteError(w, "value is not an integer or out of range")
+			return false
+		}
+		val, err := s.store.DecrBy(key, delta)
+		if err != nil {
+			_ = WriteError(w, "value is not an integer or out of range")
+			return false
+		}
+		if s.wal != nil {
+			ttl, _ := s.store.TTL(key)
+			if ttl < 0 {
+				ttl = 0
+			}
+			_ = s.wal.AppendSet(key, []byte(strconv.FormatInt(val, 10)), ttl)
+		}
+		_ = WriteInteger(w, val)
+
+	case "APPEND":
+		if len(args) != 3 {
+			_ = WriteError(w, "wrong number of arguments for 'append' command")
+			return false
+		}
+		key := string(args[1])
+		value := args[2]
+		newLen := s.store.Append(key, value)
+		if s.wal != nil {
+			if fullVal, ok := s.store.Get(key); ok {
+				ttl, _ := s.store.TTL(key)
+				if ttl < 0 {
+					ttl = 0
+				}
+				_ = s.wal.AppendSet(key, fullVal, ttl)
+			}
+		}
+		_ = WriteInteger(w, int64(newLen))
+
+	case "GETSET":
+		if len(args) != 3 {
+			_ = WriteError(w, "wrong number of arguments for 'getset' command")
+			return false
+		}
+		key := string(args[1])
+		val := args[2]
+		oldVal, found := s.store.GetSet(key, val)
+		if s.wal != nil {
+			_ = s.wal.AppendSet(key, val, 0)
+		}
+		if !found {
+			_ = WriteBulkBytes(w, nil)
+		} else {
+			_ = WriteBulkBytes(w, oldVal)
+		}
+
+	case "PERSIST":
+		if len(args) != 2 {
+			_ = WriteError(w, "wrong number of arguments for 'persist' command")
+			return false
+		}
+		key := string(args[1])
+		ok := s.store.Persist(key)
+		if ok {
+			if s.wal != nil {
+				if val, exists := s.store.Get(key); exists {
+					_ = s.wal.AppendSet(key, val, 0)
+				}
+			}
+			_ = WriteInteger(w, 1)
+		} else {
+			_ = WriteInteger(w, 0)
+		}
+
+	case "PEXPIRE":
+		if len(args) < 3 {
+			_ = WriteError(w, "wrong number of arguments for 'pexpire' command")
+			return false
+		}
+		key := string(args[1])
+		ms, err := strconv.ParseInt(string(args[2]), 10, 64)
+		if err != nil {
+			_ = WriteError(w, "value is not an integer or out of range")
+			return false
+		}
+		ok := s.store.Expire(key, time.Duration(ms)*time.Millisecond)
+		if ok {
+			_ = WriteInteger(w, 1)
+		} else {
+			_ = WriteInteger(w, 0)
+		}
+
+	case "PTTL":
+		if len(args) < 2 {
+			_ = WriteError(w, "wrong number of arguments for 'pttl' command")
+			return false
+		}
+		key := string(args[1])
+		ttl, exists := s.store.TTL(key)
+		if !exists {
+			_ = WriteInteger(w, -2) // Key doesn't exist
+		} else if ttl == -1 {
+			_ = WriteInteger(w, -1) // Key exists with no TTL
+		} else {
+			_ = WriteInteger(w, ttl.Milliseconds())
+		}
+
 	case "TTL":
 		if len(args) < 2 {
 			_ = WriteError(w, "wrong number of arguments for 'ttl' command")

@@ -171,3 +171,98 @@ func TestLRU_EdgeCases(t *testing.T) {
 		t.Fatalf("Expected empty cache after flush")
 	}
 }
+
+func TestLRU_IncrBy(t *testing.T) {
+	cache := NewLRU(10, 0)
+	now := time.Now()
+
+	// New key increments from 0
+	val, err := cache.IncrBy("counter", 5, now)
+	if err != nil || val != 5 {
+		t.Fatalf("Expected counter=5, got %d, err=%v", val, err)
+	}
+
+	// Increment existing key
+	val, err = cache.IncrBy("counter", 10, now)
+	if err != nil || val != 15 {
+		t.Fatalf("Expected counter=15, got %d, err=%v", val, err)
+	}
+
+	// Decrement existing key
+	val, err = cache.IncrBy("counter", -3, now)
+	if err != nil || val != 12 {
+		t.Fatalf("Expected counter=12, got %d, err=%v", val, err)
+	}
+
+	// Invalid integer format
+	cache.Put(&Entry{Key: "str", Value: []byte("notanumber"), CreatedAt: now})
+	_, err = cache.IncrBy("str", 1, now)
+	if err == nil {
+		t.Fatalf("Expected error for non-integer increment")
+	}
+}
+
+func TestLRU_AppendAndGetSet(t *testing.T) {
+	cache := NewLRU(10, 0)
+	now := time.Now()
+
+	// Append to new key
+	newLen := cache.Append("msg", []byte("Hello"), now)
+	if newLen != 5 {
+		t.Fatalf("Expected length 5, got %d", newLen)
+	}
+
+	// Append to existing key
+	newLen = cache.Append("msg", []byte(" World"), now)
+	if newLen != 11 {
+		t.Fatalf("Expected length 11, got %d", newLen)
+	}
+
+	entry, found := cache.Get("msg", now)
+	if !found || string(entry.Value) != "Hello World" {
+		t.Fatalf("Expected 'Hello World', got %s", string(entry.Value))
+	}
+
+	// GetSet on existing key
+	oldVal, found := cache.GetSet("msg", []byte("New Value"), now)
+	if !found || string(oldVal) != "Hello World" {
+		t.Fatalf("Expected oldVal='Hello World', got %s", string(oldVal))
+	}
+
+	entry, _ = cache.Get("msg", now)
+	if string(entry.Value) != "New Value" {
+		t.Fatalf("Expected 'New Value', got %s", string(entry.Value))
+	}
+
+	// GetSet on non-existing key
+	oldVal, found = cache.GetSet("brand_new", []byte("Initial"), now)
+	if found || oldVal != nil {
+		t.Fatalf("Expected found=false for new key")
+	}
+}
+
+func TestLRU_Persist(t *testing.T) {
+	cache := NewLRU(10, 0)
+	now := time.Now()
+
+	cache.Put(&Entry{
+		Key:       "temp",
+		Value:     []byte("data"),
+		CreatedAt: now,
+		ExpiresAt: now.Add(10 * time.Second),
+	})
+
+	if !cache.Persist("temp", now) {
+		t.Fatalf("Expected persist to succeed")
+	}
+
+	// Calling persist again on already persistent key should return false
+	if cache.Persist("temp", now) {
+		t.Fatalf("Expected persist to return false on already persistent key")
+	}
+
+	// Non-existent key
+	if cache.Persist("ghost", now) {
+		t.Fatalf("Expected persist to return false for ghost key")
+	}
+}

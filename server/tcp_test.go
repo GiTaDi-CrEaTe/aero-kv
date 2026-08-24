@@ -246,3 +246,123 @@ func TestServer_ConcurrentConnections(t *testing.T) {
 
 	wg.Wait()
 }
+
+func TestServer_MultiKeyAndAtomicCommands(t *testing.T) {
+	_, addr, cleanup := setupTestServer(t)
+	defer cleanup()
+
+	conn, err := net.Dial("tcp", addr)
+	if err != nil {
+		t.Fatalf("Dial failed: %v", err)
+	}
+	defer conn.Close()
+
+	reader := bufio.NewReader(conn)
+
+	// 1. MSET
+	_, _ = conn.Write([]byte("*5\r\n$4\r\nMSET\r\n$2\r\nk1\r\n$2\r\nv1\r\n$2\r\nk2\r\n$2\r\nv2\r\n"))
+	resp, _ := reader.ReadString('\n')
+	if strings.TrimSpace(resp) != "+OK" {
+		t.Fatalf("Expected +OK for MSET, got %q", resp)
+	}
+
+	// 2. MGET
+	_, _ = conn.Write([]byte("*4\r\n$4\r\nMGET\r\n$2\r\nk1\r\n$7\r\nmissing\r\n$2\r\nk2\r\n"))
+	arrHeader, _ := reader.ReadString('\n')
+	if strings.TrimSpace(arrHeader) != "*3" {
+		t.Fatalf("Expected *3 for MGET, got %q", arrHeader)
+	}
+	// k1
+	l1, _ := reader.ReadString('\n')
+	v1, _ := reader.ReadString('\n')
+	if strings.TrimSpace(l1) != "$2" || strings.TrimSpace(v1) != "v1" {
+		t.Fatalf("Expected v1, got len=%s, val=%s", l1, v1)
+	}
+	// missing
+	l2, _ := reader.ReadString('\n')
+	if strings.TrimSpace(l2) != "$-1" {
+		t.Fatalf("Expected $-1 for missing key, got %s", l2)
+	}
+	// k2
+	l3, _ := reader.ReadString('\n')
+	v3, _ := reader.ReadString('\n')
+	if strings.TrimSpace(l3) != "$2" || strings.TrimSpace(v3) != "v2" {
+		t.Fatalf("Expected v2, got len=%s, val=%s", l3, v3)
+	}
+
+	// 3. MSETNX
+	_, _ = conn.Write([]byte("*5\r\n$6\r\nMSETNX\r\n$2\r\nk1\r\n$3\r\nnew\r\n$2\r\nk3\r\n$2\r\nv3\r\n"))
+	resp, _ = reader.ReadString('\n')
+	if strings.TrimSpace(resp) != ":0" {
+		t.Fatalf("Expected :0 for failed MSETNX, got %q", resp)
+	}
+
+	// 4. INCR & INCRBY
+	_, _ = conn.Write([]byte("*2\r\n$4\r\nINCR\r\n$3\r\nseq\r\n"))
+	resp, _ = reader.ReadString('\n')
+	if strings.TrimSpace(resp) != ":1" {
+		t.Fatalf("Expected :1 for INCR, got %q", resp)
+	}
+	_, _ = conn.Write([]byte("*3\r\n$6\r\nINCRBY\r\n$3\r\nseq\r\n$2\r\n10\r\n"))
+	resp, _ = reader.ReadString('\n')
+	if strings.TrimSpace(resp) != ":11" {
+		t.Fatalf("Expected :11 for INCRBY, got %q", resp)
+	}
+
+	// 5. DECR & DECRBY
+	_, _ = conn.Write([]byte("*2\r\n$4\r\nDECR\r\n$3\r\nseq\r\n"))
+	resp, _ = reader.ReadString('\n')
+	if strings.TrimSpace(resp) != ":10" {
+		t.Fatalf("Expected :10 for DECR, got %q", resp)
+	}
+	_, _ = conn.Write([]byte("*3\r\n$6\r\nDECRBY\r\n$3\r\nseq\r\n$1\r\n4\r\n"))
+	resp, _ = reader.ReadString('\n')
+	if strings.TrimSpace(resp) != ":6" {
+		t.Fatalf("Expected :6 for DECRBY, got %q", resp)
+	}
+
+	// 6. APPEND
+	_, _ = conn.Write([]byte("*3\r\n$6\r\nAPPEND\r\n$3\r\napp\r\n$3\r\nFoo\r\n"))
+	resp, _ = reader.ReadString('\n')
+	if strings.TrimSpace(resp) != ":3" {
+		t.Fatalf("Expected :3 for APPEND, got %q", resp)
+	}
+	_, _ = conn.Write([]byte("*3\r\n$6\r\nAPPEND\r\n$3\r\napp\r\n$3\r\nBar\r\n"))
+	resp, _ = reader.ReadString('\n')
+	if strings.TrimSpace(resp) != ":6" {
+		t.Fatalf("Expected :6 for APPEND, got %q", resp)
+	}
+
+	// 7. GETSET
+	_, _ = conn.Write([]byte("*3\r\n$6\r\nGETSET\r\n$3\r\napp\r\n$3\r\nBaz\r\n"))
+	l, _ := reader.ReadString('\n')
+	v, _ := reader.ReadString('\n')
+	if strings.TrimSpace(l) != "$6" || strings.TrimSpace(v) != "FooBar" {
+		t.Fatalf("Expected old value 'FooBar', got len=%s val=%s", l, v)
+	}
+
+	// 8. PEXPIRE, PTTL & PERSIST
+	_, _ = conn.Write([]byte("*3\r\n$7\r\nPEXPIRE\r\n$3\r\napp\r\n$5\r\n60000\r\n"))
+	resp, _ = reader.ReadString('\n')
+	if strings.TrimSpace(resp) != ":1" {
+		t.Fatalf("Expected :1 for PEXPIRE, got %q", resp)
+	}
+
+	_, _ = conn.Write([]byte("*2\r\n$4\r\nPTTL\r\n$3\r\napp\r\n"))
+	resp, _ = reader.ReadString('\n')
+	if !strings.HasPrefix(resp, ":") || strings.TrimSpace(resp) == ":-2" || strings.TrimSpace(resp) == ":-1" {
+		t.Fatalf("Expected valid positive PTTL, got %q", resp)
+	}
+
+	_, _ = conn.Write([]byte("*2\r\n$7\r\nPERSIST\r\n$3\r\napp\r\n"))
+	resp, _ = reader.ReadString('\n')
+	if strings.TrimSpace(resp) != ":1" {
+		t.Fatalf("Expected :1 for PERSIST, got %q", resp)
+	}
+
+	_, _ = conn.Write([]byte("*2\r\n$4\r\nPTTL\r\n$3\r\napp\r\n"))
+	resp, _ = reader.ReadString('\n')
+	if strings.TrimSpace(resp) != ":-1" {
+		t.Fatalf("Expected :-1 for persistent key PTTL, got %q", resp)
+	}
+}

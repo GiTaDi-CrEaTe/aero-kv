@@ -2,6 +2,7 @@ package core
 
 import (
 	"path/filepath"
+	"sort"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -11,6 +12,13 @@ const (
 	DefaultShards          = 32
 	DefaultSweeperInterval = 500 * time.Millisecond
 )
+
+// KVPair represents a key-value tuple with optional TTL duration for bulk operations.
+type KVPair struct {
+	Key   string
+	Value []byte
+	TTL   time.Duration
+}
 
 // StoreStats aggregates statistics across all shards.
 type StoreStats struct {
@@ -168,6 +176,127 @@ func (s *Store) Expire(key string, ttl time.Duration) bool {
 // Returns (-2, false) if key does not exist or has expired.
 func (s *Store) TTL(key string) (time.Duration, bool) {
 	return s.getShard(key).TTL(key, time.Now())
+}
+
+// Persist removes expiration from a key, making it persistent. Returns true if key exists and was made persistent.
+func (s *Store) Persist(key string) bool {
+	return s.getShard(key).Persist(key, time.Now())
+}
+
+// Incr atomically increments an integer value by 1.
+func (s *Store) Incr(key string) (int64, error) {
+	return s.IncrBy(key, 1)
+}
+
+// Decr atomically decrements an integer value by 1.
+func (s *Store) Decr(key string) (int64, error) {
+	return s.IncrBy(key, -1)
+}
+
+// IncrBy atomically increments an integer value by delta.
+func (s *Store) IncrBy(key string, delta int64) (int64, error) {
+	return s.getShard(key).IncrBy(key, delta, time.Now())
+}
+
+// DecrBy atomically decrements an integer value by delta.
+func (s *Store) DecrBy(key string, delta int64) (int64, error) {
+	return s.IncrBy(key, -delta)
+}
+
+// Append appends a binary value to an existing key's value. Returns the new length.
+func (s *Store) Append(key string, val []byte) int {
+	return s.getShard(key).Append(key, val, time.Now())
+}
+
+// GetSet atomically sets key to value and returns its previous value.
+func (s *Store) GetSet(key string, val []byte) ([]byte, bool) {
+	return s.getShard(key).GetSet(key, val, time.Now())
+}
+
+// MGet retrieves values for multiple keys in order. Missing or expired keys return nil.
+func (s *Store) MGet(keys ...string) [][]byte {
+	result := make([][]byte, len(keys))
+	now := time.Now()
+	for i, key := range keys {
+		if entry, found := s.getShard(key).Get(key, now); found {
+			result[i] = entry.Value
+		} else {
+			result[i] = nil
+		}
+	}
+	return result
+}
+
+// MSet inserts or updates multiple key-value pairs.
+func (s *Store) MSet(pairs []KVPair) {
+	for _, pair := range pairs {
+		s.Set(pair.Key, pair.Value, pair.TTL)
+	}
+}
+
+// MSetNX sets multiple keys only if NONE of the given keys exist.
+// Returns true if all keys were set, false if any key already existed.
+func (s *Store) MSetNX(pairs []KVPair) bool {
+	if len(pairs) == 0 {
+		return true
+	}
+
+	// 1. Group by distinct shard index
+	shardIndicesMap := make(map[uint32]struct{})
+	for _, p := range pairs {
+		idx := s.hashKey(p.Key) & s.mask
+		shardIndicesMap[idx] = struct{}{}
+	}
+
+	// 2. Sort distinct shard indices in ascending order to prevent deadlocks
+	sortedIndices := make([]uint32, 0, len(shardIndicesMap))
+	for idx := range shardIndicesMap {
+		sortedIndices = append(sortedIndices, idx)
+	}
+	sort.Slice(sortedIndices, func(i, j int) bool {
+		return sortedIndices[i] < sortedIndices[j]
+	})
+
+	// 3. Acquire locks in strict monotonic order
+	for _, idx := range sortedIndices {
+		s.shards[idx].mu.Lock()
+	}
+	defer func() {
+		// Release locks in reverse order
+		for i := len(sortedIndices) - 1; i >= 0; i-- {
+			s.shards[sortedIndices[i]].mu.Unlock()
+		}
+	}()
+
+	now := time.Now()
+
+	// 4. Check if any key already exists in its shard
+	for _, p := range pairs {
+		shard := s.getShard(p.Key)
+		entry, found := shard.lru.Peek(p.Key)
+		if found && !entry.IsExpired(now) {
+			return false // At least one key already exists
+		}
+	}
+
+	// 5. None exist; insert all entries
+	for _, p := range pairs {
+		shard := s.getShard(p.Key)
+		var expiresAt time.Time
+		if p.TTL > 0 {
+			expiresAt = now.Add(p.TTL)
+		}
+		entry := &Entry{
+			Key:       p.Key,
+			Value:     p.Value,
+			CreatedAt: now,
+			ExpiresAt: expiresAt,
+		}
+		shard.lru.Put(entry)
+		atomic.AddInt64(&shard.writes, 1)
+	}
+
+	return true
 }
 
 // Keys returns all active keys matching a glob pattern (e.g., "*" or "user:*").

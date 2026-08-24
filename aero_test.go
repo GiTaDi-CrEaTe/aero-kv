@@ -142,3 +142,107 @@ func TestDB_ConcurrentStress(t *testing.T) {
 		t.Fatalf("Expected %d writes, got %d", routines*ops, st.Writes)
 	}
 }
+
+func TestDB_AtomicIncrDecr(t *testing.T) {
+	db := Open(1000)
+	defer db.Close()
+
+	val, err := db.Incr("page:views")
+	if err != nil || val != 1 {
+		t.Fatalf("Expected 1, got %d, err=%v", val, err)
+	}
+
+	val, err = db.IncrBy("page:views", 99)
+	if err != nil || val != 100 {
+		t.Fatalf("Expected 100, got %d, err=%v", val, err)
+	}
+
+	val, err = db.Decr("page:views")
+	if err != nil || val != 99 {
+		t.Fatalf("Expected 99, got %d, err=%v", val, err)
+	}
+
+	val, err = db.DecrBy("page:views", 50)
+	if err != nil || val != 49 {
+		t.Fatalf("Expected 49, got %d, err=%v", val, err)
+	}
+}
+
+func TestDB_AppendGetSetPersist(t *testing.T) {
+	db := Open(1000)
+	defer db.Close()
+
+	n := db.Append("log", []byte("INFO: Start\n"))
+	if n != 12 {
+		t.Fatalf("Expected 12, got %d", n)
+	}
+
+	n = db.Append("log", []byte("INFO: End\n"))
+	if n != 22 {
+		t.Fatalf("Expected 22, got %d", n)
+	}
+
+	oldVal, found := db.GetSet("log", []byte("RESET"))
+	if !found || string(oldVal) != "INFO: Start\nINFO: End\n" {
+		t.Fatalf("Expected old log, got %s", string(oldVal))
+	}
+
+	val, _ := db.Get("log")
+	if val != "RESET" {
+		t.Fatalf("Expected RESET, got %s", val)
+	}
+
+	db.SetWithTTL("temp", []byte("data"), 1*time.Hour)
+	if !db.Persist("temp") {
+		t.Fatalf("Expected persist to return true")
+	}
+	ttl, _ := db.TTL("temp")
+	if ttl != -1 {
+		t.Fatalf("Expected persistent ttl=-1, got %v", ttl)
+	}
+}
+
+func TestDB_BatchOperations(t *testing.T) {
+	db := Open(1000)
+	defer db.Close()
+
+	pairs := map[string][]byte{
+		"alpha": []byte("1"),
+		"beta":  []byte("2"),
+		"gamma": []byte("3"),
+	}
+	db.MSet(pairs)
+
+	res := db.MGet("alpha", "beta", "missing", "gamma")
+	if len(res) != 4 {
+		t.Fatalf("Expected 4 items, got %d", len(res))
+	}
+	if string(res[0]) != "1" || string(res[1]) != "2" || res[2] != nil || string(res[3]) != "3" {
+		t.Fatalf("Unexpected MGet output: %v", res)
+	}
+
+	// MSetNX conflict
+	conflicting := map[string][]byte{
+		"alpha": []byte("100"),
+		"delta": []byte("4"),
+	}
+	if db.MSetNX(conflicting) {
+		t.Fatalf("Expected MSetNX to fail on conflict")
+	}
+	if db.Exists("delta") {
+		t.Fatalf("Expected delta not to exist")
+	}
+
+	// MSetNX success
+	nonConflicting := map[string][]byte{
+		"delta":   []byte("4"),
+		"epsilon": []byte("5"),
+	}
+	if !db.MSetNX(nonConflicting) {
+		t.Fatalf("Expected MSetNX to succeed")
+	}
+	if !db.Exists("delta") || !db.Exists("epsilon") {
+		t.Fatalf("Expected delta and epsilon to exist")
+	}
+}
+

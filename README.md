@@ -161,8 +161,20 @@ db0:keys=1,bytes=74,hits=1,misses=0,writes=1,deletes=0,evictions=0,expired_clean
 | `GET` | `GET key` | Retrieve value by key |
 | `DEL` | `DEL key [key2...]` | Delete one or more keys |
 | `EXISTS` | `EXISTS key [key2...]` | Check existence of keys |
-| `EXPIRE` | `EXPIRE key seconds` | Set or update expiration timeout |
-| `TTL` | `TTL key` | Query remaining time-to-live |
+| `EXPIRE` | `EXPIRE key seconds` | Set or update expiration timeout in seconds |
+| `PEXPIRE` | `PEXPIRE key milliseconds` | Set or update expiration timeout in milliseconds |
+| `TTL` | `TTL key` | Query remaining time-to-live in seconds |
+| `PTTL` | `PTTL key` | Query remaining time-to-live in milliseconds |
+| `PERSIST` | `PERSIST key` | Remove expiration timeout from key |
+| `INCR` | `INCR key` | Atomically increment integer value by 1 |
+| `DECR` | `DECR key` | Atomically decrement integer value by 1 |
+| `INCRBY` | `INCRBY key delta` | Atomically increment integer value by delta |
+| `DECRBY` | `DECRBY key delta` | Atomically decrement integer value by delta |
+| `APPEND` | `APPEND key value` | Append string/binary value to key |
+| `GETSET` | `GETSET key value` | Atomically set key to value and return previous value |
+| `MGET` | `MGET key [key2...]` | Retrieve multiple keys in a single batch |
+| `MSET` | `MSET key value [key2 val2...]` | Set multiple keys in a single batch |
+| `MSETNX` | `MSETNX key value [key2 val2...]` | Atomically set multiple keys only if NONE exist |
 | `KEYS` | `KEYS pattern` | List matching keys (supports glob e.g. `user:*`) |
 | `FLUSHDB` | `FLUSHDB` | Delete all keys across all shards |
 | `INFO` | `INFO` / `STATS` | Export server & memory performance metrics |

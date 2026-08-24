@@ -131,6 +131,148 @@ func TestStore_ExpireAndTTLMethods(t *testing.T) {
 	}
 }
 
+func TestStore_AtomicIncrAndDecr(t *testing.T) {
+	store := NewStore(100)
+	defer store.Close()
+
+	// Initial Incr
+	v, err := store.Incr("views")
+	if err != nil || v != 1 {
+		t.Fatalf("Expected views=1, got %d, err=%v", v, err)
+	}
+
+	// IncrBy 10
+	v, err = store.IncrBy("views", 10)
+	if err != nil || v != 11 {
+		t.Fatalf("Expected views=11, got %d, err=%v", v, err)
+	}
+
+	// Decr
+	v, err = store.Decr("views")
+	if err != nil || v != 10 {
+		t.Fatalf("Expected views=10, got %d, err=%v", v, err)
+	}
+
+	// DecrBy 5
+	v, err = store.DecrBy("views", 5)
+	if err != nil || v != 5 {
+		t.Fatalf("Expected views=5, got %d, err=%v", v, err)
+	}
+}
+
+func TestStore_AppendAndGetSet(t *testing.T) {
+	store := NewStore(100)
+	defer store.Close()
+
+	n := store.Append("greeting", []byte("Hello"))
+	if n != 5 {
+		t.Fatalf("Expected length 5, got %d", n)
+	}
+
+	n = store.Append("greeting", []byte(", World!"))
+	if n != 13 {
+		t.Fatalf("Expected length 13, got %d", n)
+	}
+
+	val, found := store.GetString("greeting")
+	if !found || val != "Hello, World!" {
+		t.Fatalf("Expected 'Hello, World!', got %s", val)
+	}
+
+	oldVal, found := store.GetSet("greeting", []byte("Hola"))
+	if !found || string(oldVal) != "Hello, World!" {
+		t.Fatalf("Expected old value 'Hello, World!', got %s", string(oldVal))
+	}
+
+	val, _ = store.GetString("greeting")
+	if val != "Hola" {
+		t.Fatalf("Expected new value 'Hola', got %s", val)
+	}
+}
+
+func TestStore_BatchMGetAndMSet(t *testing.T) {
+	store := NewStore(100)
+	defer store.Close()
+
+	pairs := []KVPair{
+		{Key: "k1", Value: []byte("v1")},
+		{Key: "k2", Value: []byte("v2")},
+		{Key: "k3", Value: []byte("v3")},
+	}
+	store.MSet(pairs)
+
+	results := store.MGet("k1", "missing", "k3", "k2")
+	if len(results) != 4 {
+		t.Fatalf("Expected 4 results, got %d", len(results))
+	}
+	if string(results[0]) != "v1" {
+		t.Fatalf("Expected v1, got %s", string(results[0]))
+	}
+	if results[1] != nil {
+		t.Fatalf("Expected nil for missing key, got %s", string(results[1]))
+	}
+	if string(results[2]) != "v3" {
+		t.Fatalf("Expected v3, got %s", string(results[2]))
+	}
+	if string(results[3]) != "v2" {
+		t.Fatalf("Expected v2, got %s", string(results[3]))
+	}
+}
+
+func TestStore_BatchMSetNX(t *testing.T) {
+	store := NewStore(100)
+	defer store.Close()
+
+	pairs1 := []KVPair{
+		{Key: "a", Value: []byte("1")},
+		{Key: "b", Value: []byte("2")},
+	}
+
+	// Should succeed
+	if !store.MSetNX(pairs1) {
+		t.Fatalf("Expected MSetNX to succeed for new keys")
+	}
+
+	pairs2 := []KVPair{
+		{Key: "c", Value: []byte("3")},
+		{Key: "a", Value: []byte("100")}, // 'a' already exists
+	}
+
+	// Should fail because 'a' exists
+	if store.MSetNX(pairs2) {
+		t.Fatalf("Expected MSetNX to fail when a key exists")
+	}
+
+	// Verify 'c' was NOT inserted (atomicity)
+	if store.Exists("c") {
+		t.Fatalf("Expected 'c' to NOT be inserted after aborted MSetNX")
+	}
+	val, _ := store.GetString("a")
+	if val != "1" {
+		t.Fatalf("Expected 'a' to retain value '1', got %s", val)
+	}
+}
+
+func TestStore_Persist(t *testing.T) {
+	store := NewStore(100)
+	defer store.Close()
+
+	store.Set("tmp", []byte("val"), 1*time.Hour)
+	ttl, _ := store.TTL("tmp")
+	if ttl <= 0 {
+		t.Fatalf("Expected positive TTL")
+	}
+
+	if !store.Persist("tmp") {
+		t.Fatalf("Expected Persist to return true")
+	}
+
+	ttl, exists := store.TTL("tmp")
+	if !exists || ttl != -1 {
+		t.Fatalf("Expected key to be persistent (ttl=-1), got %v", ttl)
+	}
+}
+
 func BenchmarkStore_ConcurrentWrites(b *testing.B) {
 	store := NewStoreWithOptions(100000, 0, 32, 0)
 	defer store.Close()

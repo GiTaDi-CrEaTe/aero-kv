@@ -124,6 +124,51 @@ func (s *Shard) TTL(key string, now time.Time) (time.Duration, bool) {
 	return remaining, true
 }
 
+// Persist removes expiration from a key in this shard.
+func (s *Shard) Persist(key string, now time.Time) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	return s.lru.Persist(key, now)
+}
+
+// IncrBy atomically increments an integer value in the shard.
+func (s *Shard) IncrBy(key string, delta int64, now time.Time) (int64, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	val, err := s.lru.IncrBy(key, delta, now)
+	if err == nil {
+		atomic.AddInt64(&s.writes, 1)
+	}
+	return val, err
+}
+
+// Append appends bytes to a key's value in the shard.
+func (s *Shard) Append(key string, val []byte, now time.Time) int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	newLen := s.lru.Append(key, val, now)
+	atomic.AddInt64(&s.writes, 1)
+	return newLen
+}
+
+// GetSet atomically sets the key to val and returns its old value.
+func (s *Shard) GetSet(key string, val []byte, now time.Time) ([]byte, bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	oldVal, found := s.lru.GetSet(key, val, now)
+	atomic.AddInt64(&s.writes, 1)
+	if found {
+		atomic.AddInt64(&s.hits, 1)
+	} else {
+		atomic.AddInt64(&s.misses, 1)
+	}
+	return oldVal, found
+}
+
 // Flush clears all data in this shard.
 func (s *Shard) Flush() {
 	s.mu.Lock()

@@ -3,6 +3,7 @@ package aerokv
 import (
 	"errors"
 	"fmt"
+	"strconv"
 	"sync/atomic"
 	"time"
 
@@ -143,6 +144,139 @@ func (db *DB) TTL(key string) (time.Duration, bool) {
 		return -2, false
 	}
 	return db.store.TTL(key)
+}
+
+// Persist removes the expiration from a key, making it persistent forever.
+func (db *DB) Persist(key string) bool {
+	if db.isClosed.Load() {
+		return false
+	}
+	ok := db.store.Persist(key)
+	if ok && db.wal != nil {
+		if val, exists := db.store.Get(key); exists {
+			_ = db.wal.AppendSet(key, val, 0)
+		}
+	}
+	return ok
+}
+
+// PExpire sets or updates the TTL for an existing key with millisecond precision.
+func (db *DB) PExpire(key string, ttl time.Duration) bool {
+	return db.Expire(key, ttl)
+}
+
+// PTTL returns the remaining millisecond-precision duration for a key.
+func (db *DB) PTTL(key string) (time.Duration, bool) {
+	return db.TTL(key)
+}
+
+// Incr atomically increments an integer value by 1.
+func (db *DB) Incr(key string) (int64, error) {
+	return db.IncrBy(key, 1)
+}
+
+// Decr atomically decrements an integer value by 1.
+func (db *DB) Decr(key string) (int64, error) {
+	return db.IncrBy(key, -1)
+}
+
+// IncrBy atomically increments an integer value by delta.
+func (db *DB) IncrBy(key string, delta int64) (int64, error) {
+	if db.isClosed.Load() {
+		return 0, ErrDatabaseClosed
+	}
+	val, err := db.store.IncrBy(key, delta)
+	if err != nil {
+		return 0, err
+	}
+	if db.wal != nil {
+		ttl, _ := db.store.TTL(key)
+		if ttl < 0 {
+			ttl = 0
+		}
+		_ = db.wal.AppendSet(key, []byte(strconv.FormatInt(val, 10)), ttl)
+	}
+	return val, nil
+}
+
+// DecrBy atomically decrements an integer value by delta.
+func (db *DB) DecrBy(key string, delta int64) (int64, error) {
+	return db.IncrBy(key, -delta)
+}
+
+// Append appends a binary value to an existing key's value. Returns new length.
+func (db *DB) Append(key string, value []byte) int {
+	if db.isClosed.Load() {
+		return 0
+	}
+	newLen := db.store.Append(key, value)
+	if db.wal != nil {
+		if val, ok := db.store.Get(key); ok {
+			ttl, _ := db.store.TTL(key)
+			if ttl < 0 {
+				ttl = 0
+			}
+			_ = db.wal.AppendSet(key, val, ttl)
+		}
+	}
+	return newLen
+}
+
+// GetSet atomically sets a key to value and returns its previous value.
+func (db *DB) GetSet(key string, value []byte) ([]byte, bool) {
+	if db.isClosed.Load() {
+		return nil, false
+	}
+	if db.wal != nil {
+		_ = db.wal.AppendSet(key, value, 0)
+	}
+	return db.store.GetSet(key, value)
+}
+
+// MGet retrieves values for multiple keys in sequential order.
+func (db *DB) MGet(keys ...string) [][]byte {
+	if db.isClosed.Load() {
+		return make([][]byte, len(keys))
+	}
+	return db.store.MGet(keys...)
+}
+
+// MSet inserts or updates multiple key-value pairs without expiration.
+func (db *DB) MSet(pairs map[string][]byte) {
+	db.MSetWithTTL(pairs, 0)
+}
+
+// MSetWithTTL inserts or updates multiple key-value pairs with an optional TTL.
+func (db *DB) MSetWithTTL(pairs map[string][]byte, ttl time.Duration) {
+	if db.isClosed.Load() {
+		return
+	}
+	kvList := make([]core.KVPair, 0, len(pairs))
+	for k, v := range pairs {
+		kvList = append(kvList, core.KVPair{Key: k, Value: v, TTL: ttl})
+		if db.wal != nil {
+			_ = db.wal.AppendSet(k, v, ttl)
+		}
+	}
+	db.store.MSet(kvList)
+}
+
+// MSetNX sets multiple keys only if NONE of the given keys exist.
+func (db *DB) MSetNX(pairs map[string][]byte) bool {
+	if db.isClosed.Load() {
+		return false
+	}
+	kvList := make([]core.KVPair, 0, len(pairs))
+	for k, v := range pairs {
+		kvList = append(kvList, core.KVPair{Key: k, Value: v, TTL: 0})
+	}
+	ok := db.store.MSetNX(kvList)
+	if ok && db.wal != nil {
+		for k, v := range pairs {
+			_ = db.wal.AppendSet(k, v, 0)
+		}
+	}
+	return ok
 }
 
 // Keys returns all active keys matching a pattern (e.g., "*" or "user:*").
