@@ -3,7 +3,7 @@
 [![Aero-KV Core Build](https://github.com/GiTaDi-CrEaTe/aero-kv/actions/workflows/go.yml/badge.svg)](https://github.com/GiTaDi-CrEaTe/aero-kv/actions/workflows/go.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
 
-**Aero-KV** is an enterprise-grade, high-concurrency, in-memory key-value database engine built from scratch in Go. It delivers sub-microsecond latency, binary-safe durability via Write-Ahead Logging (WAL), deterministic OOM protection through partitioned LRU eviction, and native compatibility with the **Redis Serialization Protocol (RESP2/RESP3)**.
+**Aero-KV** is a home built, high concurrency, in memory key value database engine built from scratch in Go. It delivers sub-microsecond latency, binary-safe durability via Write-Ahead Logging (WAL), deterministic OOM protection through partitioned LRU eviction, and native compatibility with the **Redis Serialization Protocol (RESP2/RESP3)**.
 
 ---
 
