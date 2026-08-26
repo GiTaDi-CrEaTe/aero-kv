@@ -11,7 +11,7 @@
 
 * **Sub-Microsecond Performance:** Sharded memory engine with fine-grained locking eliminates global contention, achieving **1.1M+ reads/sec** and **750K+ writes/sec** on commodity hardware.
 * **Deterministic OOM Protection:** O(1) Least Recently Used (LRU) eviction policy with configurable **key count limits** and **memory byte thresholds**.
-* ** Binary-Safe Write-Ahead Log (WAL):** Framed binary persistence format with **CRC32 IEEE checksums**, supporting arbitrary binary payloads, JSON, spaces, newlines, and unicode without corruption.
+* **Binary-Safe Write-Ahead Log (WAL):** Framed binary persistence format with **CRC32 IEEE checksums**, supporting arbitrary binary payloads, JSON, spaces, newlines, and unicode without corruption.
 * **Point-in-Time Compaction:** Background snapshot compaction collapses historical mutation logs into compact recovery points in milliseconds.
 * **Active & Passive TTL Expiration:** Automatic expiration with zero-overhead passive checks on retrieval and a background active sweeper goroutine.
 * **Dual-Protocol Networking:** Full support for **Redis RESP2/RESP3** and raw inline text commands. Seamlessly connect with `redis-cli`, `redis-benchmark`, or official client SDKs (Python `redis-py`, Go `go-redis`, Node `ioredis`, Rust `redis-rs`).
