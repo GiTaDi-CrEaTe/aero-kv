@@ -3,19 +3,19 @@
 [![Aero-KV Core Build](https://github.com/GiTaDi-CrEaTe/aero-kv/actions/workflows/go.yml/badge.svg)](https://github.com/GiTaDi-CrEaTe/aero-kv/actions/workflows/go.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
 
-**Aero-KV** is a home built, high concurrency, in memory key value database engine built from scratch in Go. It delivers sub-microsecond latency, binary-safe durability via Write-Ahead Logging (WAL), deterministic OOM protection through partitioned LRU eviction, and native compatibility with the **Redis Serialization Protocol (RESP2/RESP3)**.
+**Aero-KV** is a sharded, in-memory key-value database engine built from scratch in Go. It provides partitioned locking, binary-safe durability via Write-Ahead Logging (WAL), bounded-memory LRU eviction, and compatibility with the **Redis Serialization Protocol (RESP2/RESP3)**.
 
 ---
 
-## 🚀 Key Features
+## Key Features
 
-* **Sub-Microsecond Performance:** Sharded memory engine with fine-grained locking eliminates global contention, achieving **1.1M+ reads/sec** and **750K+ writes/sec** on commodity hardware.
-* **Deterministic OOM Protection:** O(1) Least Recently Used (LRU) eviction policy with configurable **key count limits** and **memory byte thresholds**.
-* **Binary-Safe Write-Ahead Log (WAL):** Framed binary persistence format with **CRC32 IEEE checksums**, supporting arbitrary binary payloads, JSON, spaces, newlines, and unicode without corruption.
-* **Point-in-Time Compaction:** Background snapshot compaction collapses historical mutation logs into compact recovery points in milliseconds.
-* **Active & Passive TTL Expiration:** Automatic expiration with zero-overhead passive checks on retrieval and a background active sweeper goroutine.
-* **Dual-Protocol Networking:** Full support for **Redis RESP2/RESP3** and raw inline text commands. Seamlessly connect with `redis-cli`, `redis-benchmark`, or official client SDKs (Python `redis-py`, Go `go-redis`, Node `ioredis`, Rust `redis-rs`).
-* **Dual-Mode Deployment:** Embed directly inside your Go binary (`aerokv.Open`) or run as a standalone TCP daemon.
+* **Sharded Storage Engine:** Partitioned map shards with per-shard locking reduce contention under concurrent workloads.
+* **Bounded-Memory LRU Eviction:** O(1) Least Recently Used (LRU) eviction policy with configurable **key count limits** and **memory byte thresholds**.
+* **Binary-Safe Write-Ahead Log (WAL):** Framed binary persistence format with **CRC32 IEEE checksums**, supporting arbitrary binary payloads without delimiter escaping.
+* **Snapshot Compaction:** Background snapshot compaction collapses historical mutation logs into compact recovery points.
+* **Active & Passive TTL Expiration:** Passive checks on retrieval paired with a background sweeper goroutine.
+* **Dual-Protocol Networking:** Supports both **Redis RESP2/RESP3** and inline text commands (`redis-cli`, `redis-benchmark`, or standard Redis client SDKs).
+* **Dual-Mode Deployment:** Embed directly in Go (`aerokv.Open`) or run as a standalone TCP daemon.
 
 ---
 
@@ -31,8 +31,6 @@ Benchmarked on Linux (Intel Core i3-6100 @ 3.70GHz, 4 vCPUs):
 ---
 
 ## Quick Start: Embedded Mode
-
-Aero-KV can be embedded directly into Go applications for zero-dependency in-memory storage.
 
 ### Installation
 ```bash
@@ -58,7 +56,7 @@ func main() {
 	// Thread-safe writes
 	db.Set("session:123", "user_authenticated")
 
-	// Lightning-fast reads
+	// Read back a key
 	if val, found := db.Get("session:123"); found {
 		fmt.Printf("Session value: %s\n", val)
 	}
@@ -82,10 +80,10 @@ import (
 
 func main() {
 	db, err := aerokv.OpenWithOptions(
-		aerokv.WithCapacity(500000),                 // Max 500,000 keys
-		aerokv.WithMaxBytes(256*1024*1024),          // Max 256 MB RAM limit
-		aerokv.WithShards(64),                       // 64 striped partitions
-		aerokv.WithWAL("data.wal", wal.SyncPeriodic),// Disk durability with periodic sync
+		aerokv.WithCapacity(500000),                  // Max 500,000 keys
+		aerokv.WithMaxBytes(256*1024*1024),           // Max 256 MB RAM limit
+		aerokv.WithShards(64),                        // 64 striped partitions
+		aerokv.WithWAL("data.wal", wal.SyncPeriodic), // Disk durability with periodic sync
 		aerokv.WithSweeperInterval(250*time.Millisecond),
 	)
 	if err != nil {
@@ -126,15 +124,13 @@ go build -o aero-server ./cmd/server
 
 ---
 
-## 📊 Cloud-Native Observability & Health Probes
+## Observability & Health Endpoints
 
-Aero-KV features a built-in HTTP telemetry server (default port `:9100`) designed for cloud-native orchestration (Kubernetes, AWS ECS, GCP GKE, Prometheus, Grafana):
+Built-in HTTP telemetry server (default port `:9100`) exposing Prometheus metrics and health/readiness endpoints:
 
-* **Prometheus Metrics (`GET /metrics`)**: Full Prometheus text format exporting active keys, memory usage, hit ratios, command counters, latency distribution histograms (`aerokv_command_duration_seconds_bucket`), and Go runtime stats.
-* **Kubernetes Health Probe (`GET /healthz`)**: Returns `200 OK` JSON with uptime, active keys, and memory health.
-* **Kubernetes Liveness Probe (`GET /livez`)**: Fast endpoint ensuring daemon loop is operational.
-* **Kubernetes Readiness Probe (`GET /readyz`)**: Verifies storage engine and WAL state are ready to serve queries.
-* **Diagnostic Stats (`GET /stats`)**: REST JSON diagnostics with detailed per-command breakdown.
+* **Prometheus Metrics (`GET /metrics`)**: Exports active keys, memory usage, hit ratios, command counters, latency histograms (`aerokv_command_duration_seconds_bucket`), and Go runtime stats.
+* **Health Probes (`GET /healthz`, `/livez`, `/readyz`)**: JSON uptime/memory status, liveness check, and storage/WAL readiness verification.
+* **Diagnostic Stats (`GET /stats`)**: JSON diagnostics with per-command breakdown.
 
 ---
 
