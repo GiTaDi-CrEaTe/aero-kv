@@ -225,7 +225,7 @@ aero-kv/
 
 ---
 
-## Testing & Verification
+## Testing & Verification of the FULL SUITE
 
 Run the full test suite with Go's race detector and coverage analysis:
 
