@@ -3,11 +3,11 @@
 [![Aero-KV Core Build](https://github.com/GiTaDi-CrEaTe/aero-kv/actions/workflows/go.yml/badge.svg)](https://github.com/GiTaDi-CrEaTe/aero-kv/actions/workflows/go.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
 
-**Aero-KV** is a sharded, in-memory key-value database engine built from scratch in Go. It provides partitioned locking, binary-safe durability via Write-Ahead Logging (WAL), bounded-memory LRU eviction, and compatibility with the **Redis Serialization Protocol (RESP2/RESP3)**.
+**Aero-KV** is a sharded, in-memory key-value database engine built from scratch in Go. It provides partitioned locking, binary safe durability via Write Ahead Logging (WAL), bounded-memory LRU eviction, and compatibility with the **Redis Serialization Protocol (RESP2/RESP3)**.
 
 ---
 
-## Key Features
+## Features
 
 * **Sharded Storage Engine:** Partitioned map shards with per-shard locking reduce contention under concurrent workloads.
 * **Bounded-Memory LRU Eviction:** O(1) Least Recently Used (LRU) eviction policy with configurable **key count limits** and **memory byte thresholds**.
